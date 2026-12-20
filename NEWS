@@ -1,3 +1,147 @@
+exfatprogs 1.4.5 - released 2026-11-18
+======================================
+
+NEW FEATURES :
+ * mkfs.exfat: add options to set the volume serial, disk GUID,
+   and partition GUID for deterministic filesystem images.
+
+CHANGES :
+ * fsck.exfat: increase duplicate filename detection speed for
+   directories with many files.
+
+BUG FIXES :
+ * fsck.exfat: distinguish filenames by their full name length to
+   avoid false duplicate-file repairs.
+ * mkfs.exfat: set the protective MBR disk signature to zero as
+   required for GPT.
+ * exfatprogs: restore version output to stdout for command-line
+   compatibility.
+ * exfatprogs: reject invalid boot-sector sector and cluster size
+   bits before shifting.
+
+exfatprogs 1.4.4 - released 2026-11-10
+======================================
+
+NEW FEATURES :
+ * exfatprogs: add optional I/O statistics collection for profiling
+   read, write, discard, zero-out, and sync operations.
+
+CHANGES :
+ * mkfs.exfat: increase full-format speed by using BLKZEROOUT when
+   supported, selecting larger zeroing batches, and improving quiet
+   and trace progress output.
+ * mkfs.exfat: reduce page-cache pollution during full formatting on
+   systems supporting POSIX_FADV_NOREUSE.
+
+BUG FIXES :
+ * exfatprogs: fix parsing of kernel versions and boolean environment
+   variables.
+ * mkfs.exfat: avoid memory-reservation failures when creating very
+   large allocation bitmaps.
+ * mkfs.exfat: mark the percentage of used clusters as unknown until
+   it is calculated.
+ * fsck.exfat, exfat2img, and defrag.exfat: reject malformed boot
+   sector geometry and prevent arithmetic overflows and out-of-bounds
+   reads.
+ * fsck.exfat: stop immediately on I/O errors instead of treating them
+   as filesystem inconsistencies.
+ * fsck.exfat: fix missing line breaks in error messages.
+ * fsck.exfat: avoid printing version information during automatic
+   repair with "-p" or "-a".
+ * dump.exfat: print complete file timestamps in raw and ISO formats.
+ * exfat2img: keep metadata image output on stdout free of status
+   messages.
+ * exfatprogs: correct usage text for overwrite and read-back
+   verification options.
+
+exfatprogs 1.4.3 - released 2026-08-14
+======================================
+
+CHANGES :
+ * exfatprogs: honor the user's full locale for diagnostic messages
+   and date formatting.
+ * mkfs.exfat: report final fsync errors and suppress completion
+   messages with "-q".
+ * fsck.exfat: increase scan speed when scanning large unused
+   directory tails.
+
+BUG FIXES :
+ * exfatprogs: fix building DOS attribute utilities with non-Bash shells.
+ * dump.exfat and fsck.exfat: ignore reserved allocation-bitmap bits
+   when counting clusters.
+ * fsck.exfat: reject invalid sector sizes without crashing.
+ * mkfs.exfat: notify the kernel after creating partition tables.
+ * mkfs.exfat: generate GUIDs with correct version and variant fields.
+ * mkfs.exfat and tune.exfat: use standard GUID byte order for GUID
+   input and output.
+ * libexfat: fix directory iterator alignment for large offsets.
+ * exfatprogs: prevent allocation bitmap size overflow near the
+   maximum cluster count.
+
+exfatprogs 1.4.2 - released 2026-06-15
+======================================
+
+CHANGES :
+ * exfatprogs: install lsdosattr and chdosattr in /bin instead of
+   /sbin.
+
+BUG FIXES :
+ * dump.exfat: prevent heap buffer overflow in name parsing.
+
+exfatprogs 1.4.1 - released 2026-05-28
+======================================
+
+BUG FIXES :
+ * exfatprogs: include missing DOS attribute headers and
+   upcase helper files in release tarballs.
+
+exfatprogs 1.4.0 - released 2026-05-26
+======================================
+
+NEW FEATURES :
+ * mkfs.exfat: add partition table creation support so
+   newly formatted devices are recognized by Windows.
+ * fsck.exfat: add "--put-mbr" and "--clear-mbr"
+   options to add or remove partition table entries for
+   Windows compatibility on existing volumes.
+ * mkfs.exfat: add the "--upcase" option to format with
+   a user-supplied upcase table.
+ * exfatprogs: add example upcase tables and a helper
+   script to generate upcase table binaries for testing.
+ * exfatprogs: add chdosattr and lsdosattr utilities to
+   view and modify DOS file attributes.
+
+CHANGES :
+ * mkfs.exfat: detect foreign filesystems and partition
+   tables before formatting, requiring "-F" for
+   interactive overwrite of non-exFAT volumes.
+ * mkfs.exfat: always clear the first 0x10000 bytes and
+   improve zero-out I/O, verification, and progress logs
+   during formatting.
+ * mkfs.exfat: reduce memory usage when formatting very
+   large devices.
+ * exfatprogs: include the release date in version output.
+ * mkfs.exfat: print the volume UUID after formatting,
+   warn when the "-s" option is used, and default to
+   512-byte clusters on very small devices.
+ * exfatprogs: recover from short read/write completions
+   during I/O operations.
+ * exfatprogs: refuse to run on pre-2.6 Linux kernels.
+
+BUG FIXES :
+ * fsck.exfat: fix bitmap bit counting sign extension and
+   handle progress bar overflow on corrupted bitmaps.
+ * mkfs.exfat: fix 32-bit overflow issues that could
+   select a wrong cluster size or fail with "-f".
+ * mkfs.exfat: reject invalid zero or overflowing size
+   arguments and correct the total cluster limit for
+   edge-case large volumes.
+ * mkfs.exfat: fix incorrect volume UUID printing and
+   use safer direct I/O for write verification.
+ * exfatprogs: fix 64-bit LBA sector I/O, integer
+   signedness issues, and memory errors reported by
+   valgrind in several utilities.
+
 exfatprogs 1.3.2 - release 2026-03-09
 ===================================
 

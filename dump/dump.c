@@ -33,33 +33,15 @@
 #define dump_dentry_field_wrap(fmt, ...)	\
 	exfat_info("   %-30s  " fmt "\n", "", ##__VA_ARGS__)
 
-static const unsigned char used_bit[] = {
-	0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4, 1, 2, 2, 3,/*  0 ~  19*/
-	2, 3, 3, 4, 2, 3, 3, 4, 3, 4, 4, 5, 1, 2, 2, 3, 2, 3, 3, 4,/* 20 ~  39*/
-	2, 3, 3, 4, 3, 4, 4, 5, 2, 3, 3, 4, 3, 4, 4, 5, 3, 4, 4, 5,/* 40 ~  59*/
-	4, 5, 5, 6, 1, 2, 2, 3, 2, 3, 3, 4, 2, 3, 3, 4, 3, 4, 4, 5,/* 60 ~  79*/
-	2, 3, 3, 4, 3, 4, 4, 5, 3, 4, 4, 5, 4, 5, 5, 6, 2, 3, 3, 4,/* 80 ~  99*/
-	3, 4, 4, 5, 3, 4, 4, 5, 4, 5, 5, 6, 3, 4, 4, 5, 4, 5, 5, 6,/*100 ~ 119*/
-	4, 5, 5, 6, 5, 6, 6, 7, 1, 2, 2, 3, 2, 3, 3, 4, 2, 3, 3, 4,/*120 ~ 139*/
-	3, 4, 4, 5, 2, 3, 3, 4, 3, 4, 4, 5, 3, 4, 4, 5, 4, 5, 5, 6,/*140 ~ 159*/
-	2, 3, 3, 4, 3, 4, 4, 5, 3, 4, 4, 5, 4, 5, 5, 6, 3, 4, 4, 5,/*160 ~ 179*/
-	4, 5, 5, 6, 4, 5, 5, 6, 5, 6, 6, 7, 2, 3, 3, 4, 3, 4, 4, 5,/*180 ~ 199*/
-	3, 4, 4, 5, 4, 5, 5, 6, 3, 4, 4, 5, 4, 5, 5, 6, 4, 5, 5, 6,/*200 ~ 219*/
-	5, 6, 6, 7, 3, 4, 4, 5, 4, 5, 5, 6, 4, 5, 5, 6, 5, 6, 6, 7,/*220 ~ 239*/
-	4, 5, 5, 6, 5, 6, 6, 7, 5, 6, 6, 7, 6, 7, 7, 8             /*240 ~ 255*/
-};
-
 static void usage(void)
 {
 	fprintf(stderr, "Usage: dump.exfat\n");
-	fprintf(stderr, "\t-d | --dentry-set=path                Show directory entry set\n");
-	fprintf(stderr, "\t-c | --cluster-chain                  Show cluster chain\n");
-	fprintf(stderr,
-		"\t-s | --scan-dir=dir-path              Scan and show directory entry sets\n");
-	fprintf(stderr,
-		"\t-r | --recursive                      Scan and show directory entry sets recursively\n");
-	fprintf(stderr, "\t-V | --version                        Show version\n");
-	fprintf(stderr, "\t-h | --help                           Show help\n");
+	fprintf(stderr, "\t-d | --dentry-set=path    Show directory entry set\n");
+	fprintf(stderr, "\t-c | --cluster-chain      Show cluster chain\n");
+	fprintf(stderr, "\t-s | --scan-dir=dir-path  Scan and show directory entry sets\n");
+	fprintf(stderr, "\t-r | --recursive          Scan and show directory entry sets recursively\n");
+	fprintf(stderr, "\t-V | --version            Show version\n");
+	fprintf(stderr, "\t-h | --help               Show help\n");
 
 	exit(EXIT_FAILURE);
 }
@@ -74,18 +56,6 @@ static struct option opts[] = {
 	{"?",			no_argument,		NULL,	'?' },
 	{NULL,			0,			NULL,	 0  }
 };
-
-static unsigned int exfat_count_used_clusters(unsigned char *bitmap,
-		unsigned long long bitmap_len)
-{
-	unsigned int count = 0;
-	unsigned long long i;
-
-	for (i = 0; i < bitmap_len; i++)
-		count += used_bit[bitmap[i]];
-
-	return count;
-}
 
 static int exfat_read_dentry(struct exfat *exfat, struct exfat_inode *inode,
 		uint8_t type, struct exfat_dentry *dentry, off_t *dentry_off)
@@ -216,20 +186,18 @@ static int exfat_show_fs_info(struct exfat *exfat)
 		dump_field("Bitmap size", "%llu", bitmap_len);
 
 		if (bitmap_len > EXFAT_BITMAP_SIZE(exfat->clus_count)) {
-			exfat_err("Invalid bitmap size\n");
+			exfat_err("Invalid bitmap size: %llu\n", bitmap_len);
 			return -EINVAL;
 		}
 
-		ret = exfat_read(bd->dev_fd, exfat->disk_bitmap, bitmap_len,
-				exfat_c2o(exfat, bitmap_clu));
-		if (ret < 0) {
+		if (!exfat_read_full(bd->dev_fd, exfat->disk_bitmap, bitmap_len,
+				exfat_c2o(exfat, bitmap_clu))) {
 			exfat_err("bitmap read failed: %d\n", errno);
 			return -EIO;
 		}
 
-		used_clus = exfat_count_used_clusters(
-				(unsigned char *)exfat->disk_bitmap,
-				bitmap_len);
+		used_clus = exfat_count_used_clusters(exfat->disk_bitmap, (size_t)bitmap_len,
+						      exfat->clus_count);
 
 		exfat_info("\n---------------- Show the statistics ----------------\n");
 		dump_field("Cluster size", "%u", bd->cluster_size);
@@ -424,8 +392,8 @@ static int exfat_get_next_dentry_offset(struct exfat *exfat, bool is_contiguous,
 	if (offset + DENTRY_SIZE == exfat->clus_size) {
 		ret = exfat_get_next_clus(exfat, clu, &clu);
 		if (ret) {
-			exfat_err("failed to get next dentry offset 0x%lx\n",
-					*dentry_off);
+			exfat_err("failed to get next dentry offset 0x%llx\n",
+					(unsigned long long)*dentry_off);
 			return ret;
 		}
 
@@ -518,6 +486,38 @@ static void exfat_show_file_dentry(struct exfat_dentry *ed,
 		struct exfat *exfat, uint32_t flags)
 {
 	uint16_t checksum = calc_dentry_set_checksum(ed, ed->file_num_ext + 1);
+	union exfat_timestamp btime = {
+		.time_part = le16_to_cpu(ed->file_create_time),
+		.date_part = le16_to_cpu(ed->file_create_date),
+	};
+	union exfat_timestamp mtime = {
+		.time_part = le16_to_cpu(ed->file_modify_time),
+		.date_part = le16_to_cpu(ed->file_modify_date),
+	};
+	union exfat_timestamp atime = {
+		.time_part = le16_to_cpu(ed->file_access_time),
+		.date_part = le16_to_cpu(ed->file_access_date),
+	};
+	char btime_str[EXFAT_TIMESTAMP_STRLEN];
+	char mtime_str[EXFAT_TIMESTAMP_STRLEN];
+	char atime_str[EXFAT_TIMESTAMP_STRLEN];
+
+	btime_str[0] = mtime_str[0] = atime_str[0] = 0;
+
+	exfat_format_timestamp(btime_str, EXFAT_TIMESTAMP_STRLEN, &btime,
+			ed->file_create_time_ms, ed->file_create_tz);
+	exfat_format_timestamp(mtime_str, EXFAT_TIMESTAMP_STRLEN, &mtime,
+			ed->file_modify_time_ms, ed->file_modify_tz);
+	exfat_format_timestamp(atime_str, EXFAT_TIMESTAMP_STRLEN, &atime,
+			0, ed->file_access_tz);
+
+	/* Flip them back to LE on BE arch. */
+	btime.time_part = cpu_to_le16(btime.time_part);
+	btime.date_part = cpu_to_le16(btime.date_part);
+	mtime.time_part = cpu_to_le16(mtime.time_part);
+	mtime.date_part = cpu_to_le16(mtime.date_part);
+	atime.time_part = cpu_to_le16(atime.time_part);
+	atime.date_part = cpu_to_le16(atime.date_part);
 
 	dump_dentry_field("SecondaryCount", "%u", ed->file_num_ext);
 	if (checksum == le16_to_cpu(ed->file_checksum))
@@ -526,9 +526,9 @@ static void exfat_show_file_dentry(struct exfat_dentry *ed,
 		dump_dentry_field("SetChecksum", "0x%04X(expected: 0x%04X)",
 				le16_to_cpu(ed->file_checksum), checksum);
 	dump_dentry_field("FileAttributes", "0x%04X", le16_to_cpu(ed->file_attr));
-	dump_dentry_field("CreateTimestamp", "0x%08X", le32_to_cpu(ed->file_create_time));
-	dump_dentry_field("LastModifiedTimestamp", "0x%08X", le32_to_cpu(ed->file_modify_time));
-	dump_dentry_field("LastAccessedTimestamp", "0x%08X", le32_to_cpu(ed->file_access_time));
+	dump_dentry_field("CreateTimestamp", "0x%08X\t%s", cpu_to_le32(btime.raw), btime_str);
+	dump_dentry_field("LastModifiedTimestamp", "0x%08X\t%s", cpu_to_le32(mtime.raw), mtime_str);
+	dump_dentry_field("LastAccessedTimestamp", "0x%08X\t%s", cpu_to_le32(atime.raw), atime_str);
 	dump_dentry_field("Create10msIncrement", "%u", ed->file_create_time_ms);
 	dump_dentry_field("LastModified10msIncrement", "%u", ed->file_modify_time_ms);
 	dump_dentry_field("CreateUtcOffset", "%u", ed->file_create_tz);
@@ -548,10 +548,10 @@ static void exfat_show_stream_dentry(struct exfat_dentry *ed,
 		exfat_show_cluster_chain(exfat, ed);
 }
 
-static void exfat_show_bytes(const char *name, unsigned char *bytes, int n)
+static void exfat_show_bytes(const char *name, unsigned char *bytes, size_t n)
 {
 	char buf[64];
-	int i, len = 0;
+	size_t i, len = 0;
 
 	for (i = 0; i < n && len < sizeof(buf); i++)
 		len += snprintf(buf + len, sizeof(buf) - len, "%02X", bytes[i]);
@@ -559,8 +559,8 @@ static void exfat_show_bytes(const char *name, unsigned char *bytes, int n)
 	exfat_info("%-33s  %s\n", name, buf);
 }
 
-#define dump_bytes_field(name, feild)	\
-	exfat_show_bytes("   " name ":", (unsigned char *)feild, sizeof(feild))
+#define dump_bytes_field(name, field)	\
+	exfat_show_bytes("   " name ":", (unsigned char *)(field), sizeof((field)))
 
 static void exfat_show_name_dentry(struct exfat_dentry *ed,
 		struct exfat *exfat, uint32_t flags)
@@ -648,10 +648,9 @@ static struct show_dentry show_dentry_array[] = {
 static void exfat_show_dentry(struct exfat *exfat, struct exfat_dentry *ed,
 		unsigned int index, off_t dentry_off, uint32_t flags)
 {
-	int i;
 	struct show_dentry *sd = NULL;
 
-	for (i = 0; i < sizeof(show_dentry_array) / sizeof(*sd); i++) {
+	for (size_t i = 0; i < sizeof(show_dentry_array) / sizeof(*sd); i++) {
 		if (show_dentry_array[i].type == ed->type) {
 			sd = show_dentry_array + i;
 			break;
@@ -765,7 +764,7 @@ static int exfat_create_inode(struct exfat *exfat,
 		}
 
 		inode->dentry_set[i] = *dentry;
-		if (dentry->type == EXFAT_NAME)
+		if (dentry->type == EXFAT_NAME && i < 2 + MAX_NAME_DENTRIES)
 			memcpy(inode->name + (i - 2) * ENTRY_NAME_MAX,
 					dentry->name_unicode,
 					sizeof(dentry->name_unicode));
@@ -928,11 +927,11 @@ int main(int argc, char *argv[])
 	const char *path = NULL;
 	uint32_t flags = 0;
 
-	init_user_input(&ui);
+	exfat_init_blk_dev_info(&bd);
+	exfat_init_user_input(&ui);
 	ui.writeable = false;
 
-	if (!setlocale(LC_CTYPE, ""))
-		exfat_err("failed to init locale/codeset\n");
+	setlocale(LC_ALL, "");
 
 	opterr = 0;
 	while ((c = getopt_long(argc, argv, "iVhd:s:rc", opts, NULL)) != EOF)
@@ -959,7 +958,7 @@ int main(int argc, char *argv[])
 			usage();
 	}
 
-	show_version();
+	show_version(stdout);
 	if (version_only)
 		exit(EXIT_FAILURE);
 
@@ -975,7 +974,7 @@ int main(int argc, char *argv[])
 	exfat = exfat_alloc_exfat(&bd, NULL, NULL);
 	if (!exfat) {
 		ret = -ENOMEM;
-		goto close_dev_fd;
+		goto out;
 	}
 
 	if (path)
@@ -985,9 +984,10 @@ int main(int argc, char *argv[])
 
 	exfat_free_exfat(exfat);
 
-close_dev_fd:
-	close(bd.dev_fd);
-
 out:
+	exfat_deinit_blk_dev_info(&bd);
+	exfat_deinit_user_input(&ui);
+	exfat_print_iostat();
+
 	return ret ? EXIT_FAILURE : EXIT_SUCCESS;
 }

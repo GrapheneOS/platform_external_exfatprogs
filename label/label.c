@@ -18,9 +18,9 @@
 static void usage(void)
 {
 	fprintf(stderr, "Usage: exfatlabel\n");
-	fprintf(stderr, "\t-i | --volume-serial                  Switch to volume serial mode\n");
-	fprintf(stderr, "\t-V | --version                        Show version\n");
-	fprintf(stderr, "\t-h | --help                           Show help\n");
+	fprintf(stderr, "\t-i | --volume-serial  Switch to volume serial mode\n");
+	fprintf(stderr, "\t-V | --version        Show version\n");
+	fprintf(stderr, "\t-h | --help           Show help\n");
 
 	exit(EXIT_FAILURE);
 }
@@ -44,10 +44,10 @@ int main(int argc, char *argv[])
 	int flags = 0;
 	unsigned long volume_serial;
 
-	init_user_input(&ui);
+	exfat_init_blk_dev_info(&bd);
+	exfat_init_user_input(&ui);
 
-	if (!setlocale(LC_CTYPE, ""))
-		exfat_err("failed to init locale/codeset\n");
+	setlocale(LC_ALL, "");
 
 	if (argc == 2)
 		flags = EXFAT_GET_VOLUME_LABEL;
@@ -74,7 +74,7 @@ int main(int argc, char *argv[])
 			usage();
 	}
 
-	show_version();
+	show_version(stdout);
 	if (version_only)
 		exit(EXIT_FAILURE);
 
@@ -100,7 +100,7 @@ int main(int argc, char *argv[])
 
 			if (ret < 0) {
 				exfat_err("invalid serial number(%s)\n", argv[3]);
-				goto close_fd_out;
+				goto out;
 			}
 
 			ui.volume_serial = volume_serial;
@@ -112,7 +112,7 @@ int main(int argc, char *argv[])
 		exfat = exfat_alloc_exfat(&bd, NULL, NULL);
 		if (!exfat) {
 			ret = -ENOMEM;
-			goto close_fd_out;
+			goto out;
 		}
 
 		/* Mode to change or display volume label */
@@ -124,8 +124,9 @@ int main(int argc, char *argv[])
 		exfat_free_exfat(exfat);
 	}
 
-close_fd_out:
-	close(bd.dev_fd);
 out:
+	exfat_deinit_blk_dev_info(&bd);
+	exfat_deinit_user_input(&ui);
+
 	return ret ? EXIT_FAILURE : EXIT_SUCCESS;
 }

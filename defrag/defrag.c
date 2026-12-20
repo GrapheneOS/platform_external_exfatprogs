@@ -49,24 +49,24 @@ static void sigint_handler(int sig)
 static int exfat_rw_FAT(struct exfat *exfat, uint32_t *list, uint32_t list_len, bool read)
 {
 	off_t offset;
-	size_t len_1, len_2;
+	bool ret;
+	const size_t len = (size_t)(list_len * sizeof(uint32_t));
 	uint32_t i;
 
 	offset = (off_t)le32_to_cpu(exfat->bs->bsx.fat_offset) << exfat->bs->bsx.sect_size_bits;
-	len_1 = (size_t)(list_len * sizeof(uint32_t));
 
 	/* Read or write with endianness conversion */
 	if (read) {
-		len_2 = exfat_read(exfat->blk_dev->dev_fd, list, len_1, offset);
-		if (len_2 != len_1)
+		ret = exfat_read_full(exfat->blk_dev->dev_fd, list, len, offset);
+		if (!ret)
 			return -EIO;
 		for (i = 0; i < list_len; i++)
 			list[i] = le32_to_cpu(list[i]);
 	} else {
 		for (i = 0; i < list_len; i++)
 			list[i] = cpu_to_le32(list[i]);
-		len_2 = exfat_write(exfat->blk_dev->dev_fd, list, len_1, offset);
-		if (len_2 != len_1)
+		ret = exfat_write_full(exfat->blk_dev->dev_fd, list, len, offset);
+		if (!ret)
 			return -EIO;
 	}
 
@@ -79,7 +79,7 @@ static int exfat_rw_FAT(struct exfat *exfat, uint32_t *list, uint32_t list_len, 
  */
 static int exfat_rw_bitmap(struct exfat *exfat, bool read)
 {
-	ssize_t rw_len = 0;
+	bool rw;
 
 	struct exfat_dentry *dentry;
 	struct exfat_lookup_filter filter = {
@@ -116,16 +116,16 @@ static int exfat_rw_bitmap(struct exfat *exfat, bool read)
 
 	/* Perform read or write operation */
 	if (read) {
-		rw_len = exfat_read(exfat->blk_dev->dev_fd, exfat->alloc_bitmap,
+		rw = exfat_read_full(exfat->blk_dev->dev_fd, exfat->alloc_bitmap,
 					exfat->disk_bitmap_size,
 					exfat_c2o(exfat, exfat->disk_bitmap_clus));
-		if (rw_len != exfat->disk_bitmap_size)
+		if (!rw)
 			return -EIO;
 	} else {
-		rw_len = exfat_write(exfat->blk_dev->dev_fd, exfat->alloc_bitmap,
+		rw = exfat_write_full(exfat->blk_dev->dev_fd, exfat->alloc_bitmap,
 					exfat->disk_bitmap_size,
 					exfat_c2o(exfat, exfat->disk_bitmap_clus));
-		if (rw_len != exfat->disk_bitmap_size)
+		if (!rw)
 			return -EIO;
 	}
 
@@ -193,7 +193,7 @@ static int add_virtual_node(struct cluster_info_set *set, uint32_t data)
 		new_size = (offset + index + VIRT_SPACE_ALIGN) * sizeof(uint32_t);
 		new_next_clus = realloc(set->next_clus, new_size);
 		if (new_next_clus == NULL) {
-			exfat_err("memory run out in %s", __func__);
+			exfat_err("memory run out in %s\n", __func__);
 			return -ENOMEM;
 		}
 		set->next_clus = new_next_clus;
@@ -689,16 +689,16 @@ err:
 static int exfat_rw_clu(struct exfat *exfat, void *tmp, uint32_t cluster, bool read)
 {
 	off_t offset;
-	size_t rw_len;
+	bool ret;
 
 	offset = (off_t)exfat_c2o(exfat, cluster);
 
 	if (read)
-		rw_len = exfat_read(exfat->blk_dev->dev_fd, tmp, (size_t)exfat->clus_size, offset);
+		ret = exfat_read_full(exfat->blk_dev->dev_fd, tmp, exfat->clus_size, offset);
 	else
-		rw_len = exfat_write(exfat->blk_dev->dev_fd, tmp, (size_t)exfat->clus_size, offset);
+		ret = exfat_write_full(exfat->blk_dev->dev_fd, tmp, exfat->clus_size, offset);
 
-	if (rw_len != (size_t)exfat->clus_size)
+	if (!ret)
 		return -EIO;
 
 	return 0;
@@ -967,14 +967,12 @@ int main(int argc, char *argv[])
 	bool only_show_version = false;
 	bool show_fsck_warning = true;
 
-	memset(&ui, 0, sizeof(ui));
-	memset(&bd, 0, sizeof(bd));
-	bd.dev_fd = -1;
+	exfat_init_user_input(&ui);
+	exfat_init_blk_dev_info(&bd);
 
 	/* step-0: Parameter Processing and Mode Recognition */
 
-	if (!setlocale(LC_CTYPE, ""))
-		exfat_err("failed to init locale/codeset\n");
+	setlocale(LC_ALL, "");
 
 	/*
 	 * Recognizable command format:
@@ -1004,7 +1002,7 @@ int main(int argc, char *argv[])
 		}
 	}
 
-	show_version();
+	show_version(stdout);
 	if (only_show_version)
 		return ret;
 
@@ -1136,7 +1134,7 @@ int main(int argc, char *argv[])
 
 fsync_and_free:
 	/* Step 10: fsync and free allocated resources */
-	fsync(bd.dev_fd);
+	exfat_fsync(bd.dev_fd);
 
 	if (set->next_clus)
 		free(set->next_clus);
@@ -1150,8 +1148,8 @@ fsync_and_free:
 		exfat_free_exfat(defrag.exfat);
 
 out:
-	if (bd.dev_fd >= 0)
-		close(bd.dev_fd);
+	exfat_deinit_blk_dev_info(&bd);
+	exfat_deinit_user_input(&ui);
 
 	if (ret == 0) {
 		if (only_assessment)
@@ -1160,5 +1158,6 @@ out:
 			exfat_info("Defragmentation has completed successfully!\n");
 	}
 
+	exfat_print_iostat();
 	return ret;
 }
